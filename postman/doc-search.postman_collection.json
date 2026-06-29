@@ -1,0 +1,55 @@
+{
+  "info": {
+    "name": "Document Search Service",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Index Document",
+      "request": {
+        "method": "POST",
+        "header": [
+          {"key": "X-Tenant-Id", "value": "tenant-acme"},
+          {"key": "Content-Type", "value": "application/json"}
+        ],
+        "url": {"raw": "http://localhost:8080/documents"},
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"Q3 Revenue Report\",\n  \"content\": \"Quarterly revenue grew 12% driven by enterprise renewals.\",\n  \"tags\": \"finance,quarterly\"\n}"
+        }
+      }
+    },
+    {
+      "name": "Search",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "X-Tenant-Id", "value": "tenant-acme"}],
+        "url": {"raw": "http://localhost:8080/search?q=revenue&page=0&size=10"}
+      }
+    },
+    {
+      "name": "Get Document By Id",
+      "request": {
+        "method": "GET",
+        "header": [{"key": "X-Tenant-Id", "value": "tenant-acme"}],
+        "url": {"raw": "http://localhost:8080/documents/{{documentId}}"}
+      }
+    },
+    {
+      "name": "Delete Document",
+      "request": {
+        "method": "DELETE",
+        "header": [{"key": "X-Tenant-Id", "value": "tenant-acme"}],
+        "url": {"raw": "http://localhost:8080/documents/{{documentId}}"}
+      }
+    },
+    {
+      "name": "Health Check",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {"raw": "http://localhost:8080/actuator/health"}
+      }
+    }
+  ]
+}
