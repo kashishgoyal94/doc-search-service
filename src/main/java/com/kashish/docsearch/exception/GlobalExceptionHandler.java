@@ -22,6 +22,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
 
+    @ExceptionHandler(TenantMismatchException.class)
+    public ResponseEntity<Map<String, Object>> handleTenantMismatch(TenantMismatchException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
     @ExceptionHandler(DocumentNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleNotFound(DocumentNotFoundException ex) {
         return build(HttpStatus.NOT_FOUND, ex.getMessage());

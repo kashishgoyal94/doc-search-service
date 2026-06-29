@@ -6,7 +6,10 @@ caching and rate-limit counters, RabbitMQ for async indexing.
 
 See [`docs/architecture.md`](docs/architecture.md) for the design doc,
 [`docs/production-readiness.md`](docs/production-readiness.md) for the
-production hardening analysis, and
+production hardening analysis, [`docs/benchmarks.md`](docs/benchmarks.md)
+for load-test results, [`docs/deployment-blue-green.md`](docs/deployment-blue-green.md)
+for the K8s blue-green rollout, [`docs/open-source-contributions.md`](docs/open-source-contributions.md)
+for OSS contribution links, and
 [`docs/experience-showcase.md`](docs/experience-showcase.md) for relevant
 past-project context.
 
@@ -48,9 +51,12 @@ curl -X POST http://localhost:8080/documents \
 
 ### Search
 ```bash
-curl "http://localhost:8080/search?q=revenue&page=0&size=10" \
-  -H "X-Tenant-Id: tenant-acme"
+curl "http://localhost:8080/search?q=revenue&tenant=tenant-acme&page=0&size=10"
 ```
+
+Search supports **fuzzy matching**, **highlighted snippets**, and **tag facets**
+(`tagFacets` in the response). Tenant via `tenant` query param and/or
+`X-Tenant-Id` header.
 
 ### Get a document
 ```bash
@@ -99,9 +105,26 @@ unreviewed AI output.
 ## Tests
 
 ```bash
-./mvnw test
+mvn test
 ```
 Uses Testcontainers for Postgres + Elasticsearch integration tests.
+
+## Bonus features
+
+| Feature | Location |
+|---------|----------|
+| Fuzzy search + highlighting + tag facets | `SearchService` |
+| Load benchmarks (k6) | [`benchmarks/`](benchmarks/), [`docs/benchmarks.md`](docs/benchmarks.md) |
+| Blue-green K8s deployment | [`k8s/`](k8s/), [`docs/deployment-blue-green.md`](docs/deployment-blue-green.md) |
+| Cloud cost optimization | [`docs/production-readiness.md`](docs/production-readiness.md) § Cost optimization |
+| Open source contributions | [`docs/open-source-contributions.md`](docs/open-source-contributions.md) |
+
+Run benchmarks:
+```bash
+docker-compose up --build -d
+./benchmarks/seed-data.sh
+k6 run benchmarks/k6-search.js
+```
 
 ## What's intentionally simplified for a 3-4hr prototype
 

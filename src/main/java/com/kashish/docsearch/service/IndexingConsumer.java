@@ -5,6 +5,7 @@ import com.kashish.docsearch.model.DocumentEntity;
 import com.kashish.docsearch.model.DocumentIndex;
 import com.kashish.docsearch.repository.DocumentJpaRepository;
 import com.kashish.docsearch.repository.DocumentSearchRepository;
+import com.kashish.docsearch.util.TagsParser;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.stereotype.Service;
@@ -48,7 +49,8 @@ public class IndexingConsumer {
         DocumentEntity entity = entityOpt.get();
         DocumentIndex index = new DocumentIndex(
                 entity.getId(), entity.getTenantId(), entity.getTitle(),
-                entity.getContent(), entity.getTags(), entity.getCreatedAt().toEpochMilli());
+                entity.getContent(), TagsParser.parse(entity.getTags()),
+                entity.getCreatedAt().toEpochMilli());
 
         searchRepository.save(index);
 

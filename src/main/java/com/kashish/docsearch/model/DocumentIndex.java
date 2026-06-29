@@ -9,6 +9,8 @@ import org.springframework.data.elasticsearch.annotations.Document;
 import org.springframework.data.elasticsearch.annotations.Field;
 import org.springframework.data.elasticsearch.annotations.FieldType;
 
+import java.util.List;
+
 /**
  * Elasticsearch document representation used purely for search/ranking.
  *
@@ -40,8 +42,9 @@ public class DocumentIndex {
     @Field(type = FieldType.Text, analyzer = "standard")
     private String content;
 
+    /** Parsed from comma-separated Postgres value; keyword list enables tag faceting. */
     @Field(type = FieldType.Keyword)
-    private String tags;
+    private List<String> tags;
 
     @Field(type = FieldType.Date)
     private Long createdAtEpoch;

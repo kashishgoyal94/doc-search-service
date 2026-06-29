@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: doc-search-config
+  namespace: doc-search
+data:
+  DB_HOST: postgres.doc-search.svc.cluster.local
+  DB_PORT: "5432"
+  DB_NAME: docsearch
+  REDIS_HOST: redis.doc-search.svc.cluster.local
+  REDIS_PORT: "6379"
+  ES_HOST: http://elasticsearch.doc-search.svc.cluster.local:9200
+  RABBITMQ_HOST: rabbitmq.doc-search.svc.cluster.local
+  RABBITMQ_PORT: "5672"

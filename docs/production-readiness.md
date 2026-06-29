@@ -101,6 +101,39 @@
   and ES snapshots to object storage on a schedule; periodic restore
   drills, not just backup-and-hope.
 
+## Cost optimization (cloud deployment)
+
+Rough monthly estimates for a **production-shaped** deployment at moderate
+scale (~10M documents, ~500 req/s peak search). Prices vary by region and
+commitment; figures use US-East on-demand list pricing as an order-of-magnitude
+guide (Q2 2026).
+
+| Component | Prototype (dev) | Production (optimized) | Optimization levers |
+|-----------|-----------------|------------------------|---------------------|
+| App (Spring Boot) | 1 × small container | 3–6 × `c6i.large` spot (≈ $45/mo each) | Spot/preemptible for stateless tier; HPA min=2 not 6 overnight |
+| Elasticsearch | 1 × 2 GB single node | 3 × `r6g.large.search` hot + warm ILM tier | Warm/cold nodes for old docs; right-size shards to ~30–50 GB; avoid over-sharding |
+| PostgreSQL | 1 × `db.t4g.micro` | 1 × `db.r6g.large` Multi-AZ + 1 read replica | Reserved Instances (1-yr) ~35% off; replica only if GET-by-id load warrants it |
+| Redis | 1 × cache.t4g.micro | 2 × `cache.r6g.large` (cache + rate-limit split) | Separate clusters prevent rate-limit eviction of search cache |
+| RabbitMQ | 1 × small | 3-node quorum queue cluster OR Amazon MQ | Migrate high-volume indexing to MSK/Kafka only when replay/fan-out justifies cost |
+| Egress / LB | minimal | ALB + CloudFront for API edge | Cache static OpenAPI assets; compress JSON responses |
+| **Estimated total** | **~$80–120/mo** | **~$2,800–4,500/mo** | **~30–40% savings** with 1-yr RIs + spot app tier + ILM |
+
+**Top three savings actions:**
+
+1. **Elasticsearch ILM** — move docs older than 90 days to warm nodes
+   (`ultrawarm` on AWS OpenSearch); cuts search storage cost ~60% for
+   archival corpora while keeping hot tier fast.
+2. **Spot instances for the app tier** — stateless pods tolerate interruption;
+   pair with PDB `minAvailable: 1` and multiple AZs. Not suitable for ES data
+   nodes without careful orchestration.
+3. **Right-size Redis** — prototype shares one cluster for cache + rate limits;
+   production should split so a rate-limit spike cannot evict high-value search
+   cache entries (and you can scale each independently).
+
+**GCP / Azure equivalents:** GKE + Memorystore + Cloud SQL + Elastic Cloud
+follow the same pattern — managed ES/OpenSearch is often cheaper operationally
+than self-running ES on VMs once SRE time is included.
+
 ## SLA — achieving 99.95% availability
 
 99.95% allows ~21.6 minutes of downtime/month. That requires:

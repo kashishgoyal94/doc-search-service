@@ -2,6 +2,7 @@ package com.kashish.docsearch.service;
 
 import com.kashish.docsearch.dto.SearchResultResponse;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.data.elasticsearch.client.elc.ElasticsearchAggregations;
 import org.springframework.data.elasticsearch.client.elc.NativeQuery;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.SearchHits;
@@ -9,9 +10,12 @@ import org.springframework.data.elasticsearch.core.query.highlight.Highlight;
 import org.springframework.data.elasticsearch.core.query.highlight.HighlightField;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
+import co.elastic.clients.elasticsearch._types.aggregations.Aggregation;
+import co.elastic.clients.elasticsearch._types.aggregations.StringTermsBucket;
 import co.elastic.clients.elasticsearch._types.query_dsl.Query;
 
 /**
@@ -30,6 +34,8 @@ import co.elastic.clients.elasticsearch._types.query_dsl.Query;
  */
 @Service
 public class SearchService {
+
+    private static final String TAG_FACETS_AGG = "tag_facets";
 
     private final ElasticsearchOperations elasticsearchOperations;
 
@@ -56,6 +62,8 @@ public class SearchService {
         NativeQuery nativeQuery = NativeQuery.builder()
                 .withQuery(combined)
                 .withPageable(org.springframework.data.domain.PageRequest.of(page, size))
+                .withAggregation(TAG_FACETS_AGG, Aggregation.of(a -> a
+                        .terms(t -> t.field("tags").size(20))))
                 .withHighlightQuery(new org.springframework.data.elasticsearch.core.query.HighlightQuery(
                         new Highlight(List.of(
                                 new HighlightField("title"),
@@ -75,7 +83,27 @@ public class SearchService {
                 .collect(Collectors.toList());
 
         long took = System.currentTimeMillis() - start;
-        return new SearchResultResponse(queryText, hits.getTotalHits(), took, results);
+        return new SearchResultResponse(
+                queryText, hits.getTotalHits(), took, results, extractTagFacets(hits));
+    }
+
+    private List<SearchResultResponse.TagFacet> extractTagFacets(
+            SearchHits<com.kashish.docsearch.model.DocumentIndex> hits) {
+        if (hits.getAggregations() == null) {
+            return List.of();
+        }
+
+        ElasticsearchAggregations aggregations = (ElasticsearchAggregations) hits.getAggregations();
+        var aggregation = aggregations.aggregationsAsMap().get(TAG_FACETS_AGG);
+        if (aggregation == null || !aggregation.aggregation().getAggregate().isSterms()) {
+            return List.of();
+        }
+
+        List<SearchResultResponse.TagFacet> facets = new ArrayList<>();
+        for (StringTermsBucket bucket : aggregation.aggregation().getAggregate().sterms().buckets().array()) {
+            facets.add(new SearchResultResponse.TagFacet(bucket.key().stringValue(), bucket.docCount()));
+        }
+        return facets;
     }
 
     private String extractSnippet(org.springframework.data.elasticsearch.core.SearchHit<com.kashish.docsearch.model.DocumentIndex> hit) {

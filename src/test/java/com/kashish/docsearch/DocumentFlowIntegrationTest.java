@@ -81,4 +81,26 @@ class DocumentFlowIntegrationTest {
                 "http://localhost:" + port + "/documents/some-id", String.class);
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
+
+    @Test
+    void searchWithTenantQueryParam_noHeaderAccepted() {
+        ResponseEntity<String> response = restTemplate.getForEntity(
+                "http://localhost:" + port + "/search?q=test&tenant=tenant-test", String.class);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    }
+
+    @Test
+    void searchWithMismatchedTenantHeaderAndQueryParam_returnsBadRequest() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.add("X-Tenant-Id", "tenant-a");
+
+        ResponseEntity<String> response = restTemplate.exchange(
+                "http://localhost:" + port + "/search?q=test&tenant=tenant-b",
+                org.springframework.http.HttpMethod.GET,
+                new HttpEntity<>(headers),
+                String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("does not match");
+    }
 }

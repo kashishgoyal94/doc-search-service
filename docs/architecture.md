@@ -37,6 +37,31 @@
 ## 2. Data flow
 
 **Indexing (write path):**
+
+```
+  Client                API Service              PostgreSQL        RabbitMQ         Consumer           Elasticsearch
+    │                       │                       │                 │                │                     │
+    │  POST /documents      │                       │                 │                │                     │
+    │──────────────────────>│                       │                 │                │                     │
+    │                       │  INSERT (PENDING)     │                 │                │                     │
+    │                       │──────────────────────>│                 │                │                     │
+    │                       │  publish INDEX msg    │                 │                │                     │
+    │                       │─────────────────────────────────────────>│                │                     │
+    │  201 Created          │                       │                 │                │                     │
+    │<──────────────────────│                       │                 │                │                     │
+    │                       │                       │                 │  deliver msg   │                     │
+    │                       │                       │                 │───────────────>│                     │
+    │                       │                       │  SELECT by id   │                │                     │
+    │                       │                       │<────────────────────────────────│                     │
+    │                       │                       │                 │                │  index document     │
+    │                       │                       │                 │                │────────────────────>│
+    │                       │                       │  UPDATE INDEXED │                │                     │
+    │                       │                       │<────────────────────────────────│                     │
+    │                       │                       │                 │                │                     │
+    │                       │                       │                 │  (on failure)  │                     │
+    │                       │                       │                 │──────── DLQ ──>│                     │
+```
+
 1. Client `POST /documents` → service validates, writes row to Postgres
    (status=PENDING) inside a transaction → returns `201` immediately.
 2. Service publishes an `IndexingMessage{documentId, tenantId, INDEX}` to
@@ -48,7 +73,32 @@
    manual/automated replay instead of blocking the queue.
 
 **Search (read path):**
-1. Client `GET /search?q=...` with `X-Tenant-Id` header.
+
+```
+  Client                API Service              Redis              Elasticsearch
+    │                       │                     │                       │
+    │  GET /search?q&tenant │                     │                       │
+    │──────────────────────>│                     │                       │
+    │                       │  cache lookup       │                       │
+    │                       │────────────────────>│                       │
+    │                       │                     │                       │
+    │                       │  [cache HIT]        │                       │
+    │  200 + results        │<────────────────────│                       │
+    │<──────────────────────│                     │                       │
+    │                       │                     │                       │
+    │                       │  [cache MISS]       │                       │
+    │                       │  bool query + filter  │                       │
+    │                       │─────────────────────────────────────────────>│
+    │                       │  results + highlights                     │
+    │                       │<─────────────────────────────────────────────│
+    │                       │  store (60s TTL)    │                       │
+    │                       │────────────────────>│                       │
+    │  200 + results        │                     │                       │
+    │<──────────────────────│                     │                       │
+```
+
+1. Client `GET /search?q=...&tenant=...` (or `X-Tenant-Id` header; both
+   must match when supplied together).
 2. Service checks Redis for a cached result (`tenantId:query:page:size`
    key, 60s TTL). On hit, returns immediately.
 3. On miss, builds an ES bool query: `filter: tenantId term` +
@@ -78,10 +128,33 @@
 | Method | Path | Notes |
 |---|---|---|
 | POST | `/documents` | Body: `{title, content, tags}`. Header `X-Tenant-Id` required. Returns `201` with the created resource. |
-| GET | `/search?q=&page=&size=` | Tenant from header. `size` capped at 100 server-side. |
+| GET | `/search?q=&tenant=&page=&size=` | Tenant from `tenant` query param and/or `X-Tenant-Id` header (must match if both sent). Fuzzy search, highlighting, tag facets. `size` capped at 100. |
 | GET | `/documents/{id}` | 404 if not found *for that tenant* (never leaks existence across tenants). |
-| DELETE | `/documents/{id}` | Soft-delete in Postgres, hard-delete from ES index immediately. |
+| DELETE | `/documents/{id}` | Soft-delete in Postgres, hard-delete from ES index via async queue message. |
 | GET | `/actuator/health` | Aggregate + per-dependency status (db, redis, elasticsearch, rabbitmq). |
+
+Example create request:
+```json
+{
+  "title": "Q3 Revenue Report",
+  "content": "Quarterly revenue grew 12% driven by enterprise renewals...",
+  "tags": "finance,quarterly"
+}
+```
+
+Example create response (`201 Created`):
+```json
+{
+  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "tenantId": "tenant-acme",
+  "title": "Q3 Revenue Report",
+  "content": "Quarterly revenue grew 12% driven by enterprise renewals...",
+  "tags": "finance,quarterly",
+  "indexStatus": "PENDING",
+  "createdAt": "2026-06-29T10:15:30Z",
+  "updatedAt": "2026-06-29T10:15:30Z"
+}
+```
 
 Example search response:
 ```json
@@ -91,6 +164,10 @@ Example search response:
   "tookMillis": 23,
   "results": [
     {"id": "...", "title": "Q3 Revenue Report", "highlightedSnippet": "...grew 12% driven by <em>revenue</em>...", "score": 8.31}
+  ],
+  "tagFacets": [
+    {"tag": "finance", "count": 87},
+    {"tag": "quarterly", "count": 42}
   ]
 }
 ```
@@ -125,7 +202,7 @@ This is an **eventually consistent** system by design:
 ## 7. Message queue usage
 
 RabbitMQ is used only for the indexing pipeline (not for the request path
-itself). Direct exchange, single routing key, one durable queue with a
+itself). Topic exchange, single routing key, one durable queue with a
 DLX/DLQ pair. Chosen over Kafka for this prototype's scale (indexing
 throughput is bounded by write QPS, not by replay/fan-out needs); at true
 enterprise scale with multiple downstream consumers of "document changed"
@@ -135,8 +212,9 @@ path in the Production Readiness doc.
 
 ## 8. Multi-tenancy and isolation
 
-- **Identification:** `X-Tenant-Id` header, resolved once into a
-  `ThreadLocal` per request (`TenantContext`).
+- **Identification:** `X-Tenant-Id` header on all endpoints; `GET /search`
+  also accepts a `tenant` query param (when both are present they must
+  match). Resolved once per request into a `ThreadLocal` (`TenantContext`).
 - **Data isolation:** shared Postgres table with a `tenant_id` column +
   index, and a shared ES index with a mandatory `term` filter on
   `tenantId` built into every query at the repository/service layer (not

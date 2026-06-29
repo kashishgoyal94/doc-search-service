@@ -16,16 +16,12 @@ public class SearchController {
         this.searchService = searchService;
     }
 
-    // Note: tenant is also taken from X-Tenant-Id header (TenantContext);
-    // the spec's tenant= query param is accepted too and, if present,
-    // must match the header — otherwise reject. Kept simple here by
-    // preferring the header as the source of truth.
+    // Tenant is resolved in TenantInterceptor from tenant query param and/or
+    // X-Tenant-Id header (both must match when supplied together).
     @GetMapping("/search")
     public SearchResultResponse search(@RequestParam("q") String query,
-                                        @RequestParam(value = "tenant", required = false) String tenantParam,
                                         @RequestParam(defaultValue = "0") int page,
                                         @RequestParam(defaultValue = "20") int size) {
-        String tenantId = TenantContext.getTenantId();
-        return searchService.search(tenantId, query, page, Math.min(size, 100));
+        return searchService.search(TenantContext.getTenantId(), query, page, Math.min(size, 100));
     }
 }

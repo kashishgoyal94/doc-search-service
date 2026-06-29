@@ -1,0 +1,18 @@
+# Active color is selected via the "color" label on this Service.
+# Run: ./k8s/switch-traffic.sh blue|green
+apiVersion: v1
+kind: Service
+metadata:
+  name: doc-search
+  namespace: doc-search
+  labels:
+    app: doc-search
+spec:
+  type: ClusterIP
+  selector:
+    app: doc-search
+    color: blue   # <-- switch to "green" for cutover
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

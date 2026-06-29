@@ -12,6 +12,7 @@ public class SearchResultResponse {
     private final long totalHits;
     private final long tookMillis;
     private final List<SearchHit> results;
+    private final List<TagFacet> tagFacets;
 
     @Getter
     @AllArgsConstructor
@@ -20,5 +21,12 @@ public class SearchResultResponse {
         private final String title;
         private final String highlightedSnippet;
         private final double score;
+    }
+
+    @Getter
+    @AllArgsConstructor
+    public static class TagFacet {
+        private final String tag;
+        private final long count;
     }
 }
