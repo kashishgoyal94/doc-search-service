@@ -23,9 +23,8 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
-    elasticsearch:
-      client:
-        node: ${ES_HOST:http://localhost:9200}
+  elasticsearch:
+    uris: ${ES_HOST:http://localhost:9200}
 
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
